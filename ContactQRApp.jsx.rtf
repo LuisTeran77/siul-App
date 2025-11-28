@@ -1,0 +1,516 @@
+{\rtf1\ansi\ansicpg1252\cocoartf2639
+\cocoatextscaling0\cocoaplatform0{\fonttbl\f0\froman\fcharset0 Times-Roman;\f1\fmodern\fcharset0 Courier;\f2\fnil\fcharset0 AppleColorEmoji;
+}
+{\colortbl;\red255\green255\blue255;\red0\green0\blue0;}
+{\*\expandedcolortbl;;\cssrgb\c0\c0\c0;}
+\paperw11900\paperh16840\margl1440\margr1440\vieww11520\viewh8400\viewkind0
+\deftab720
+\pard\pardeftab720\sa240\partightenfactor0
+
+\f0\fs24 \cf0 \expnd0\expndtw0\kerning0
+\outl0\strokewidth0 \strokec2 import React, \{ useState, useEffect, useMemo, useRef \} from 'react'; import \{ initializeApp \} from 'firebase/app'; import \{ getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged \} from 'firebase/auth'; import \{ getFirestore, doc, setDoc, getDoc, onSnapshot, collection \} from 'firebase/firestore';\
+// Componente para generar y mostrar el C\'f3digo QR real usando una librer\'eda cliente (qrcode.js). const QRCodeDisplay = (\{ vCardString, name \}) => \{ const qrRef = useRef(null); const qrInstanceRef = useRef(null); // Referencia para almacenar la instancia del objeto QRCode const [qrReady, setQrReady] = useState(false); const [qrUrl, setQrUrl] = useState(null);\
+\pard\pardeftab720\partightenfactor0
+
+\f1\fs26 \cf0 // 1. Cargar la librer\'eda qrcode.js\
+useEffect(() => \{\
+    const scriptId = 'qrcode-script';\
+    let script = document.querySelector(`#$\{scriptId\}`);\
+    \
+    const handleScriptLoad = () => \{\
+        if (window.QRCode) \{\
+            console.log("DEBUG: Librer\'eda qrcode.js detectada y lista (via onload).");\
+            setQrReady(true);\
+        \} else \{\
+            console.error("CR\'cdTICO: qrcode.js carg\'f3, pero window.QRCode no se encontr\'f3.");\
+            setQrReady(false);\
+        \}\
+    \};\
+\
+    if (!script) \{\
+        script = document.createElement('script');\
+        // Usando CDN estable\
+        script.src = "https://unpkg.com/qrcodejs@1.0.0/qrcode.min.js";\
+        script.id = scriptId; \
+        script.onload = handleScriptLoad;\
+        script.onerror = () => \{\
+            console.error("CR\'cdTICO: Fallo al cargar qrcode.min.js desde el CDN.");\
+            setQrReady(false);\
+        \};\
+        document.head.appendChild(script);\
+    \} else if (window.QRCode) \{\
+        setQrReady(true);\
+    \} else \{\
+        script.onload = handleScriptLoad;\
+    \}\
+\
+    return () => \{\
+        if (script && script.onload === handleScriptLoad) \{\
+            script.onload = null;\
+        \}\
+        // Limpieza de la instancia al desmontar el componente\
+        if (qrInstanceRef.current && typeof qrInstanceRef.current.clear === 'function') \{\
+            qrInstanceRef.current.clear(); \
+            qrRef.current.innerHTML = '';\
+            qrInstanceRef.current = null;\
+        \}\
+    \};\
+\}, []);\
+\
+// 2. Generar o Actualizar el QR (SOLO cuando vCardString cambia)\
+useEffect(() => \{\
+    // Ejecutar solo si la librer\'eda est\'e1 lista, tenemos datos y el contenedor existe\
+    if (qrReady && vCardString && qrRef.current && window.QRCode) \{\
+        console.log("DEBUG: Intentando generar/actualizar el c\'f3digo QR...");\
+        \
+        if (qrInstanceRef.current) \{\
+            // Si la instancia ya existe, la actualizamos (soluci\'f3n al parpadeo)\
+            qrInstanceRef.current.makeCode(vCardString);\
+            console.log("DEBUG: C\'f3digo QR actualizado (makeCode).");\
+        \} else \{\
+            // Si la instancia NO existe, la creamos y la guardamos en la ref\
+            qrInstanceRef.current = new window.QRCode(qrRef.current, \{\
+                text: vCardString,\
+                width: 250,\
+                height: 250,\
+                colorDark: "#000000",\
+                colorLight: "#ffffff",\
+                correctLevel: window.QRCode.CorrectLevel.H\
+            \});\
+            console.log("DEBUG: C\'f3digo QR creado por primera vez.");\
+        \}\
+\
+        // Convertir el canvas a URL para permitir la descarga\
+        setTimeout(() => \{\
+            // Buscamos el canvas o la tabla dentro del contenedor.\
+            const canvasElement = qrRef.current.querySelector('canvas') || qrRef.current.querySelector('table');\
+            \
+            // Solo si encontramos un canvas, podemos generar la URL PNG\
+            if (canvasElement && canvasElement.tagName.toLowerCase() === 'canvas') \{\
+                setQrUrl(canvasElement.toDataURL("image/png")); \
+                console.log("DEBUG: Imagen QR generada y lista para descargar.");\
+            \} else if (canvasElement) \{\
+                console.warn("ADVERTENCIA: qrcode.js ha generado una tabla. La descarga PNG no estar\'e1 disponible.");\
+                setQrUrl(null);\
+            \} else \{\
+                console.error("DEBUG: El elemento QR (canvas/table) no se encontr\'f3 despu\'e9s de la generaci\'f3n.");\
+                setQrUrl(null);\
+            \}\
+        \}, 100); \
+    \}\
+\}, [qrReady, vCardString]); // Las dependencias son clave.\
+\
+if (!qrReady || !vCardString) \{\
+    return (\
+        <div className="bg-gray-100 p-8 rounded-2xl shadow-inner text-center text-gray-500">\
+            <div className="animate-pulse w-32 h-32 bg-gray-300 mx-auto rounded-lg"></div>\
+            <p className="mt-4">\{qrReady ? 'Generando c\'f3digo QR...' : 'Cargando generador QR...'\}</p>\
+        </div>\
+    );\
+\}\
+\
+const downloadVCard = () => \{\
+    const blob = new Blob([vCardString], \{ type: 'text/vcard' \});\
+    const url = URL.createObjectURL(blob);\
+    const a = document.createElement('a');\
+    a.href = url;\
+    a.download = `$\{name.replace(/\\s/g, '_')\}_contacto.vcf` || 'contacto.vcf';\
+    document.body.appendChild(a);\
+    a.click();\
+    document.body.removeChild(a);\
+    URL.revokeObjectURL(url);\
+\};\
+\
+const downloadQrImage = () => \{\
+    if (!qrUrl) return;\
+\
+    const a = document.createElement('a');\
+    a.href = qrUrl; \
+    a.download = `$\{name.replace(/\\s/g, '_')\}_qr.png`;\
+    document.body.appendChild(a);\
+    a.click();\
+    document.body.removeChild(a);\
+\};\
+\
+\
+return (\
+    <div className="flex flex-col items-center space-y-5">\
+        <div className="p-4 bg-white rounded-3xl shadow-2xl shadow-indigo-200/50">\
+            \{/* Contenedor donde qrcode.js dibujar\'e1 el canvas */\}\
+            <div ref=\{qrRef\} id="qrcode-container" className="w-64 h-64 flex items-center justify-center">\
+                \{/* Mensaje si el QR todav\'eda no se convierte a URL */\}\
+                \{!qrUrl && <p className="text-gray-500">Generando imagen...</p>\}\
+            </div>\
+        </div>\
+        \
+        <p className="text-sm text-gray-600 max-w-xs text-center mt-2">\
+            \'a1Escan\'e9ame! Contengo la informaci\'f3n de tu contacto (Nombre y Tel\'e9fono).\
+        </p>\
+        \
+        <button\
+            onClick=\{downloadQrImage\}\
+            disabled=\{!qrUrl\}\
+            className="w-full max-w-xs px-6 py-3 bg-green-500 text-white font-semibold rounded-full shadow-lg shadow-green-500/50 hover:bg-green-600 transition duration-300 transform hover:scale-[1.02] focus:outline-none focus:ring-4 focus:ring-green-400 disabled:opacity-50"\
+        >\
+            Descargar Imagen QR (PNG)\
+        </button>\
+        \
+        <button\
+            onClick=\{downloadVCard\}\
+            className="w-full max-w-xs px-6 py-3 bg-indigo-600 text-white font-semibold rounded-full shadow-lg shadow-indigo-500/50 hover:bg-indigo-700 transition duration-300 transform hover:scale-[1.02] focus:outline-none focus:ring-4 focus:ring-indigo-400"\
+        >\
+            Descargar Tarjeta de Contacto (.vcf)\
+        </button>\
+    </div>\
+);\
+\pard\pardeftab720\sa240\partightenfactor0
+
+\f0\fs24 \cf0 \};\
+// --- Componente Principal de la Aplicaci\'f3n (Resto del c\'f3digo sin cambios funcionales) ---\
+const App = () => \{ // Configuraci\'f3n inicial de Firebase const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id'; const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '\{\}');\
+\pard\pardeftab720\partightenfactor0
+
+\f1\fs26 \cf0 // Estados de la aplicaci\'f3n\
+const [db, setDb] = useState(null);\
+const [auth, setAuth] = useState(null);\
+const [userId, setUserId] = useState(null);\
+const [isAuthReady, setIsAuthReady] = useState(false);\
+const [cardData, setCardData] = useState(null); // Datos del usuario y vCard\
+const [loading, setLoading] = useState(true);\
+const [error, setError] = useState(null);\
+const [formInput, setFormInput] = useState(\{\
+    name: '',\
+    address: '',\
+    mobile: '',\
+    age: '',\
+    gender: '',\
+    acceptTerms: false,\
+\});\
+const [isEditing, setIsEditing] = useState(true); // Estado para mostrar el formulario o el QR\
+\
+// 1. Inicializaci\'f3n de Firebase y Autenticaci\'f3n\
+useEffect(() => \{\
+    if (!Object.keys(firebaseConfig).length) \{\
+        setError("Firebase no est\'e1 configurado. La persistencia de datos fallar\'e1.");\
+        setLoading(false);\
+        return;\
+    \}\
+\
+    try \{\
+        const app = initializeApp(firebaseConfig);\
+        const firestore = getFirestore(app);\
+        const firebaseAuth = getAuth(app);\
+\
+        setDb(firestore);\
+        setAuth(firebaseAuth);\
+        \
+        // La variable debe definirse fuera de los bloques condicionales\
+        const initialToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;\
+\
+        // Listener de estado de autenticaci\'f3n\
+        const unsubscribe = onAuthStateChanged(firebaseAuth, async (user) => \{\
+            if (user) \{\
+                setUserId(user.uid);\
+                setIsAuthReady(true);\
+            \} else \{\
+                // Si no est\'e1 autenticado, usa el token personalizado o inicia sesi\'f3n an\'f3nimamente\
+                try \{\
+                    if (initialToken) \{\
+                        await signInWithCustomToken(firebaseAuth, initialToken);\
+                    \} else \{\
+                        await signInAnonymously(firebaseAuth);\
+                    \}\
+                \} catch (e) \{\
+                    console.error("Error al iniciar sesi\'f3n:", e);\
+                    setError("Error al autenticar el usuario.");\
+                    setIsAuthReady(true); // Finaliza el proceso aunque haya error\
+                \}\
+            \}\
+            // Si ya ten\'edamos el UID o si fall\'f3 el inicio de sesi\'f3n, terminamos la carga inicial\
+            if (user || !initialToken) \{\
+                 setIsAuthReady(true);\
+            \}\
+        \});\
+\
+        return () => unsubscribe();\
+    \} catch (e) \{\
+        console.error("Error al inicializar Firebase:", e);\
+        setError("Error cr\'edtico al inicializar la base de datos.");\
+        setLoading(false);\
+    \}\
+\}, []);\
+\
+// 2. Cargar/Escuchar datos del usuario\
+useEffect(() => \{\
+    if (!isAuthReady || !db || !userId) \{\
+        if (isAuthReady) setLoading(false);\
+        return;\
+    \}\
+\
+    const docPath = `/artifacts/$\{appId\}/users/$\{userId\}/contact_cards/card_data`;\
+    const docRef = doc(db, docPath);\
+\
+    const unsubscribe = onSnapshot(docRef, (docSnap) => \{\
+        if (docSnap.exists()) \{\
+            const data = docSnap.data();\
+            // NOTA: Aunque la DB tenga una vCard antigua (rota), la vamos a ignorar\
+            // y usar solo los campos limpios (name, mobile, address)\
+            setCardData(data);\
+            // Si los datos existen, pasamos a modo visualizaci\'f3n\
+            setFormInput(data); // Carga los datos para posible edici\'f3n\
+            setIsEditing(false);\
+        \} else \{\
+            setCardData(null);\
+            // Muestra el formulario para el primer registro\
+            setIsEditing(true);\
+        \}\
+        setLoading(false);\
+    \}, (e) => \{\
+        console.error("Error al escuchar los datos de la tarjeta:", e);\
+        setError("Error al cargar los datos de contacto.");\
+        setLoading(false);\
+    \});\
+\
+    return () => unsubscribe();\
+\}, [isAuthReady, db, userId, appId]);\
+\
+// Funci\'f3n para generar la cadena vCard (se mantiene corta para m\'e1xima compatibilidad)\
+const generateVCard = (data) => \{\
+    const \{ name, mobile \} = data;\
+    \
+    const cleanName = name ? name.trim() : '';\
+    const cleanMobile = mobile ? mobile.trim() : '';\
+    \
+    if (!cleanName || !cleanMobile) return null;\
+\
+    const vCardMobile = cleanMobile.startsWith('+') ? cleanMobile.substring(1) : cleanMobile; \
+\
+\
+    const vCardLines = [\
+        'BEGIN:VCARD',\
+        'VERSION:3.0',\
+        `FN:$\{cleanName\}`, \
+        // TEL simplificado al m\'e1ximo: sin TYPE=CELL\
+        `TEL:$\{vCardMobile\}`,\
+        'END:VCARD',\
+    ];\
+\
+    return vCardLines.join('\\n');\
+\};\
+\
+// GENERACI\'d3N EN VIVO: Asegura que la vCard SIEMPRE se genere con la sintaxis correcta\
+const currentVCardString = useMemo(() => \{\
+    if (cardData) \{\
+        return generateVCard(\{ \
+            name: cardData.name, \
+            mobile: cardData.mobile, \
+            address: cardData.address \
+        \});\
+    \}\
+    return null;\
+\}, [cardData]);\
+\
+\
+// Manejar cambios en el formulario\
+const handleChange = (e) => \{\
+    const \{ name, value, type, checked \} = e.target;\
+    setFormInput(prev => (\{\
+        ...prev,\
+        [name]: type === 'checkbox' ? checked : value\
+    \}));\
+\};\
+\
+// Guardar los datos del usuario en Firestore\
+const handleSubmit = async (e) => \{\
+    e.preventDefault();\
+    if (!db || !userId || !formInput.acceptTerms) \{\
+        setError("Debe aceptar los t\'e9rminos y la aplicaci\'f3n debe estar lista.");\
+        return;\
+    \}\
+\
+    const \{ name, mobile, address, age, gender \} = formInput;\
+\
+    if (!name || !mobile) \{\
+        setError("El Nombre y el Tel\'e9fono M\'f3vil son obligatorios.");\
+        return;\
+    \}\
+\
+    setLoading(true);\
+    setError(null);\
+\
+    // Genera la vCard con la sintaxis CORREGIDA para guardarla\
+    const vCardString = generateVCard(\{ name, mobile, address \});\
+\
+    const userData = \{\
+        // Se guardan los datos limpios en Firestore\
+        name: name.trim(),\
+        address: address.trim(),\
+        mobile: mobile.trim(), // Guarda el m\'f3vil con el '+'\
+        age: parseInt(age, 10) || null,\
+        gender: gender,\
+        // GUARDAMOS la vCard CORREGIDA \
+        vCard: vCardString,\
+    \};\
+\
+    try \{\
+        const docPath = `/artifacts/$\{appId\}/users/$\{userId\}/contact_cards/card_data`;\
+        await setDoc(doc(db, docPath), userData);\
+        setCardData(userData); // Actualiza el estado local inmediatamente\
+        setIsEditing(false); // Cambia a modo visualizaci\'f3n\
+    \} catch (e) \{\
+        console.error("Error al guardar los datos:", e);\
+        setError("Error al guardar los datos en la nube.");\
+    \} finally \{\
+        setLoading(false);\
+    \}\
+\};\
+\
+// --- Renderizado de la UI ---\
+\
+if (error) \{\
+    return (\
+        <div className="min-h-screen bg-red-50 p-6 flex items-center justify-center">\
+            <div className="p-6 text-center bg-white border-l-4 border-red-500 text-red-700 rounded-xl shadow-lg">\
+                <p className="font-bold text-lg">
+\f2 \uc0\u9888 \u65039 
+\f1  Error Cr\'edtico</p>\
+                <p>\{error\}</p>\
+                <p className="mt-2 text-sm text-gray-500">Por favor, revisa la consola para m\'e1s detalles.</p>\
+            </div>\
+        </div>\
+    );\
+\}\
+\
+if (loading || !isAuthReady) \{\
+    return (\
+        <div className="flex items-center justify-center min-h-screen bg-gray-50">\
+            <div className="flex flex-col items-center p-8 bg-white rounded-3xl shadow-xl">\
+                <div className="animate-spin rounded-full h-12 w-12 border-b-4 border-t-4 border-indigo-600"></div>\
+                <p className="mt-4 text-indigo-700 font-medium text-lg">Cargando aplicaci\'f3n...</p>\
+            </div>\
+        </div>\
+    );\
+\}\
+\
+return (\
+    <div className="min-h-screen bg-gray-100 p-4 sm:p-6 flex flex-col items-center">\
+        <header className="w-full max-w-lg text-center mb-8 pt-4">\
+            <h1 className="text-4xl font-black text-indigo-700">\
+                QuickContact 
+\f2 \uc0\u9889 
+\f1 \
+            </h1>\
+            <p className="text-gray-500 mt-1 text-sm">El intercambio de contactos m\'e1s r\'e1pido.</p>\
+        </header>\
+\
+        <main className="w-full max-w-lg bg-white p-6 rounded-3xl shadow-2xl transition-all duration-300">\
+            \{isEditing || !cardData ? (\
+                <form onSubmit=\{handleSubmit\} className="space-y-6">\
+                    <h2 className="text-2xl font-bold text-gray-700 border-b pb-3 mb-4">\
+                        \{cardData ? 'Actualizar Mi Perfil' : 'Registro R\'e1pido'\}\
+                    </h2>\
+\
+                    \{/* Campos del Formulario */\}\
+                    \{['name', 'mobile', 'address', 'age', 'gender'].map((field) => (\
+                        <div key=\{field\} className="relative">\
+                            <label htmlFor=\{field\} className="block text-sm font-medium text-gray-700 capitalize mb-1">\
+                                \{field === 'name' ? 'Nombre Completo' : field === 'mobile' ? 'Tel\'e9fono M\'f3vil (Obligatorio)' : field === 'address' ? 'Direcci\'f3n (Opcional - No se incluye en el QR)' : field === 'age' ? 'Edad' : 'Sexo'\}\
+                            </label>\
+                            \{field === 'gender' ? (\
+                                <select\
+                                    id=\{field\}\
+                                    name=\{field\}\
+                                    value=\{formInput[field]\}\
+                                    onChange=\{handleChange\}\
+                                    className="appearance-none block w-full rounded-xl border-gray-300 shadow-inner focus:border-indigo-500 focus:ring-indigo-500 p-4 bg-gray-50 border transition duration-150"\
+                                >\
+                                    <option value="">Seleccionar...</option>\
+                                    <option value="Hombre">Hombre</option>\
+                                    <option value="Mujer">Mujer</option>\
+                                    <option value="Otro">Otro</option>\
+                                    <option value="Prefiero no decir">Prefiero no decir</option>\
+                                </select>\
+                            ) : (\
+                                <input\
+                                    type=\{field === 'mobile' ? 'tel' : field === 'age' ? 'number' : 'text'\}\
+                                    id=\{field\}\
+                                    name=\{field\}\
+                                    value=\{formInput[field] || ''\}\
+                                    onChange=\{handleChange\}\
+                                    required=\{field === 'name' || field === 'mobile'\}\
+                                    placeholder=\{field === 'name' ? 'Ej: Juan P\'e9rez' : field === 'mobile' ? 'Ej: +34600123456' : ''\}\
+                                    className="block w-full rounded-xl border-gray-300 shadow-inner focus:border-indigo-500 focus:ring-indigo-500 p-4 bg-gray-50 border transition duration-150"\
+                                />\
+                            )\}\
+                        </div>\
+                    ))\}\
+\
+                    \{/* Aceptaci\'f3n de T\'e9rminos */\}\
+                    <div className="flex items-start pt-2">\
+                        <div className="flex items-center h-5">\
+                            <input\
+                                id="acceptTerms"\
+                                name="acceptTerms"\
+                                type="checkbox"\
+                                checked=\{formInput.acceptTerms\}\
+                                onChange=\{handleChange\}\
+                                required\
+                                className="h-5 w-5 text-indigo-600 border-gray-400 rounded-md focus:ring-indigo-500 cursor-pointer"\
+                            />\
+                        </div>\
+                        <div className="ml-3 text-sm">\
+                            <label htmlFor="acceptTerms" className="font-medium text-gray-700">\
+                                Acepto el uso de datos.\
+                            </label>\
+                            <p className="text-gray-500 text-xs mt-1">Nombre y Tel\'e9fono se codificar\'e1n en el QR. Los dem\'e1s datos son privados y no se incluyen en el QR.</p>\
+                        </div>\
+                    </div>\
+\
+                    \{/* Bot\'f3n de Guardar */\}\
+                    <button\
+                        type="submit"\
+                        disabled=\{!formInput.acceptTerms || loading\}\
+                        className="w-full flex justify-center py-4 px-4 border border-transparent rounded-2xl shadow-lg text-lg font-bold text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-4 focus:ring-offset-2 focus:ring-indigo-500 transition duration-150 ease-in-out disabled:opacity-50 mt-8 transform hover:scale-[0.99]"\
+                    >\
+                        \{loading ? 'Guardando...' : cardData ? 'Guardar Cambios' : 'Crear mi Tarjeta QR'\}\
+                    </button>\
+\
+                </form>\
+            ) : (\
+                <div className="text-center space-y-6 pt-4 pb-4">\
+                    <h2 className="text-3xl font-extrabold text-indigo-600">\
+                        \'a1Tu Tarjeta Digital!\
+                    </h2>\
+                    <p className="text-xl text-gray-700 font-semibold">\
+                        \{cardData.name\}\
+                    </p>\
+                    \{/* Se pasa el string vCard generado en vivo (currentVCardString) */\}\
+                    <QRCodeDisplay\
+                        vCardString=\{currentVCardString\} \
+                        name=\{cardData.name\}\
+                    />\
+\
+                    <div className="pt-6">\
+                        <button\
+                            onClick=\{() => setIsEditing(true)\}\
+                            className="w-full max-w-xs px-6 py-3 text-indigo-600 border-2 border-indigo-600 font-semibold rounded-full hover:bg-indigo-50 transition duration-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"\
+                        >\
+                            
+\f2 \uc0\u9999 \u65039 
+\f1  Editar Datos\
+                        </button>\
+                    </div>\
+                    \
+                    <div className="mt-8 pt-4 border-t border-gray-200">\
+                         <p className="text-xs text-gray-400">ID de Sesi\'f3n: \{userId\}</p>\
+                    </div>\
+                </div>\
+            )\}\
+        </main>\
+    </div>\
+);\
+\pard\pardeftab720\sa240\partightenfactor0
+
+\f0\fs24 \cf0 \};\
+export default App;\
+}
